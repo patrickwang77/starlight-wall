@@ -1,0 +1,417 @@
+body.admin-body {
+  min-height: 100dvh;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.admin-shell {
+  position: relative;
+  z-index: 1;
+  width: min(1160px, 100%);
+  margin: 0 auto;
+}
+
+/* Login Gate */
+.login-panel {
+  width: min(420px, 100%);
+  margin: clamp(3rem, 12vh, 7rem) auto 0;
+  padding: 2rem 1.6rem;
+}
+
+.login-panel h1 {
+  margin: 0 0 0.4rem;
+  font-size: 1.5rem;
+}
+
+.login-panel p {
+  margin: 0 0 1.4rem;
+  color: var(--text-secondary);
+  font-size: 0.94rem;
+}
+
+.login-input {
+  width: 100%;
+  padding: 0.78rem 0.95rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(5, 9, 24, 0.75);
+  color: var(--text-primary);
+  font-size: 1rem;
+}
+
+.login-error {
+  margin: 0.85rem 0 0;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(255, 107, 107, 0.55);
+  background: rgba(255, 107, 107, 0.14);
+  color: #ffd7d7;
+  font-size: 0.9rem;
+}
+
+.login-footer {
+  display: flex;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+/* Dashboard Header */
+.admin-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 1.35rem;
+}
+
+.admin-title-group h1 {
+  margin: 0;
+  font-size: clamp(1.35rem, 3.5vw, 1.75rem);
+  font-weight: 800;
+}
+
+.admin-title-group p {
+  margin: 0.2rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.admin-header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* KPI Grid */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.2rem;
+}
+
+.kpi-card {
+  padding: 1.15rem 1.2rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.kpi-label {
+  font-size: 0.84rem;
+  color: var(--text-muted);
+  margin-bottom: 0.35rem;
+}
+
+.kpi-value {
+  font-size: 1.9rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+/* Analytics Panels */
+.analytics-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 1rem;
+  margin-bottom: 1.2rem;
+}
+
+.panel-card {
+  padding: 1.25rem;
+}
+
+.panel-card h2 {
+  margin: 0 0 1rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.bar-row {
+  display: grid;
+  grid-template-columns: 96px 1fr 56px;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.88rem;
+}
+
+.bar-track {
+  height: 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.bar-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--accent-cyan), var(--accent-violet));
+  transition: width 0.3s ease;
+}
+
+.bar-count {
+  text-align: right;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.84rem;
+}
+
+.right-panel-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.color-stats-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.color-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+}
+
+.color-stat-swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.qr-admin-box {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.qr-admin-frame {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 8px;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.qr-admin-frame svg {
+  width: 100px;
+  height: 100px;
+  display: block;
+}
+
+.qr-admin-meta {
+  flex: 1;
+  min-width: 160px;
+}
+
+.qr-admin-url {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+  color: var(--accent-cyan);
+  overflow-wrap: anywhere;
+  margin-bottom: 0.7rem;
+}
+
+.qr-admin-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Toolbar & Table */
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.toolbar-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  flex: 1;
+  min-width: 240px;
+}
+
+.toolbar-input,
+.toolbar-select {
+  height: 40px;
+  line-height: 38px;
+  padding: 0 0.85rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: rgba(5, 9, 24, 0.78);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+}
+
+.toolbar-input {
+  flex: 1;
+  min-width: 160px;
+  max-width: 280px;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+/* Responsive container-query table — Modern Web Guidance */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  max-block-size: min(560px, 72vh);
+  container-type: inline-size;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(7, 12, 28, 0.55);
+}
+
+.messages-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.92rem;
+}
+
+.messages-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: #101937;
+}
+
+.messages-table th,
+.messages-table td {
+  padding: 0.78rem 0.85rem;
+  text-align: left;
+  border-bottom: 1px solid rgba(148, 163, 255, 0.12);
+  vertical-align: middle;
+}
+
+.messages-table th {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.messages-table tbody td:nth-child(2),
+.messages-table tbody td:nth-child(3),
+.messages-table tbody td:nth-child(5),
+.messages-table tbody td:nth-child(6) {
+  white-space: nowrap;
+}
+
+.messages-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.messages-table tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: #0c142d;
+  color: var(--text-primary);
+  font-weight: 600;
+  max-width: 260px;
+  word-break: break-word;
+}
+
+.color-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 2.5rem 1rem;
+  color: var(--text-muted);
+}
+
+@container (width < 680px) {
+  .messages-table,
+  .messages-table thead,
+  .messages-table tbody,
+  .messages-table tr,
+  .messages-table th,
+  .messages-table td {
+    display: block;
+  }
+
+  .messages-table thead {
+    display: none;
+  }
+
+  .messages-table tr {
+    margin: 0.75rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: rgba(16, 25, 52, 0.65);
+    overflow: hidden;
+  }
+
+  .messages-table tbody th {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    max-width: none;
+    background: #141f42;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .messages-table td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.55rem 0.85rem;
+  }
+
+  .messages-table td:nth-child(2)::before { content: "署名："; color: var(--text-muted); font-size: 0.82rem; }
+  .messages-table td:nth-child(3)::before { content: "造型："; color: var(--text-muted); font-size: 0.82rem; }
+  .messages-table td:nth-child(4)::before { content: "顏色："; color: var(--text-muted); font-size: 0.82rem; }
+  .messages-table td:nth-child(5)::before { content: "播放："; color: var(--text-muted); font-size: 0.82rem; }
+  .messages-table td:nth-child(6)::before { content: "時間："; color: var(--text-muted); font-size: 0.82rem; }
+  .messages-table td:nth-child(7)::before { content: "操作："; color: var(--text-muted); font-size: 0.82rem; }
+}
+
+@media (max-width: 860px) {
+  .analytics-grid {
+    grid-template-columns: 1fr;
+  }
+}

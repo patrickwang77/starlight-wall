@@ -1,0 +1,19 @@
+# Environment & secrets
+.env
+.env.*
+.dev.vars
+
+# Credentials & keys
+gauth_credentials.json
+notebooks.json
+*credentials*.json
+*.key
+*.pem
+
+# Dependencies & caches
+node_modules/
+.venv/
+__pycache__/
+.DS_Store
+.wrangler/
+dist/

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>後台管理 · 星語留言牆</title>
+  <link rel="stylesheet" href="/css/common.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body class="admin-body">
+  <div class="bg-stars" aria-hidden="true"></div>
+
+  <main class="admin-shell">
+    <!-- Loading -->
+    <section id="loading-view" class="glass-panel login-panel" style="text-align: center;">
+      <p style="margin: 0;">正在確認後台登入狀態…</p>
+    </section>
+
+    <!-- Login Gate -->
+    <section id="login-view" class="glass-panel login-panel" hidden>
+      <h1>星語留言牆後台</h1>
+      <p>請輸入管理密碼以查看統計、插播、單獨刪除或重置留言。</p>
+      <form id="login-form">
+        <div style="margin-bottom: 1rem;">
+          <label for="admin-password" class="form-label" style="display: block; margin-bottom: 0.35rem;">管理密碼</label>
+          <input
+            id="admin-password"
+            type="password"
+            class="login-input"
+            autocomplete="current-password"
+            required
+            placeholder="請輸入密碼"
+          >
+        </div>
+        <button id="btn-login" type="submit" class="btn btn-primary" style="width: 100%;">登入後台</button>
+        <div id="login-error" class="login-error" role="alert" hidden></div>
+      </form>
+      <div class="login-footer">
+        <a href="/" class="btn btn-ghost btn-sm">← 回到播放舞台</a>
+        <a href="/submit" class="btn btn-ghost btn-sm">前往留言頁</a>
+      </div>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="dashboard-view" hidden>
+      <header class="admin-header">
+        <div class="admin-title-group">
+          <h1>✨ 星語留言牆後台管理</h1>
+          <p id="last-updated">即時統計與留言維護</p>
+        </div>
+        <div class="admin-header-actions">
+          <button id="btn-refresh" type="button" class="btn btn-sm">🔄 重新整理</button>
+          <a href="/submit" class="btn btn-sm">✍️ 留言頁</a>
+          <a href="/" class="btn btn-primary btn-sm">🎬 播放舞台</a>
+          <button id="btn-logout" type="button" class="btn btn-ghost btn-sm">登出</button>
+        </div>
+      </header>
+
+      <section class="kpi-grid" aria-label="核心統計數據">
+        <div class="kpi-card">
+          <div class="kpi-label">總留言數</div>
+          <div id="kpi-total" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">今日新增</div>
+          <div id="kpi-today" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">總播放次數</div>
+          <div id="kpi-plays" class="kpi-value">0</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">不重複署名</div>
+          <div id="kpi-authors" class="kpi-value">0</div>
+        </div>
+      </section>
+
+      <section class="analytics-grid">
+        <div class="glass-panel panel-card">
+          <h2>各動畫造型統計</h2>
+          <div id="effect-stats" class="bar-list"></div>
+        </div>
+
+        <div class="right-panel-stack">
+          <div class="glass-panel panel-card">
+            <h2>熱門文字顏色</h2>
+            <div id="color-stats" class="color-stats-list"></div>
+          </div>
+
+          <div class="glass-panel panel-card">
+            <h2>現場掃碼 QR Code</h2>
+            <div class="qr-admin-box">
+              <div id="qr-admin-frame" class="qr-admin-frame"></div>
+              <div class="qr-admin-meta">
+                <div id="qr-admin-url" class="qr-admin-url"></div>
+                <div class="qr-admin-actions">
+                  <button id="btn-copy-qr-url" type="button" class="btn btn-sm">複製網址</button>
+                  <button id="btn-download-qr" type="button" class="btn btn-sm">下載 PNG</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="glass-panel panel-card">
+        <div class="toolbar">
+          <div class="toolbar-filters">
+            <label for="filter-q" class="visually-hidden">搜尋留言或署名</label>
+            <input id="filter-q" type="search" class="toolbar-input" placeholder="搜尋留言內容或署名…">
+            <label for="filter-effect" class="visually-hidden">篩選造型</label>
+            <select id="filter-effect" class="toolbar-select">
+              <option value="">全部造型</option>
+              <option value="random">🎲 隨機造型</option>
+              <option value="firework">🎆 煙火綻放</option>
+              <option value="particle">✨ 星塵粒子</option>
+              <option value="lantern">🏮 祈福天燈</option>
+              <option value="drone">🛸 無人機編隊</option>
+              <option value="neon">⚡ 霓虹雷射</option>
+              <option value="meteor">🌠 流星許願</option>
+            </select>
+            <label for="filter-sort" class="visually-hidden">排序方式</label>
+            <select id="filter-sort" class="toolbar-select">
+              <option value="newest">最新優先</option>
+              <option value="oldest">最舊優先</option>
+              <option value="plays">播放最多</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button id="btn-seed" type="button" class="btn btn-sm">補入示範留言</button>
+            <button id="btn-reset" type="button" class="btn btn-danger btn-sm">重置全部留言</button>
+          </div>
+        </div>
+
+        <div tabindex="0" role="region" aria-labelledby="messages-table-caption" class="table-wrapper">
+          <table class="messages-table">
+            <caption id="messages-table-caption" class="visually-hidden">留言管理列表</caption>
+            <thead>
+              <tr>
+                <th>留言內容</th>
+                <th>署名</th>
+                <th>造型</th>
+                <th>顏色</th>
+                <th>播放</th>
+                <th>時間</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="messages-tbody"></tbody>
+          </table>
+          <div id="table-empty" class="empty-state" hidden>目前沒有符合條件的留言。</div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- Delete Single Message Dialog -->
+  <dialog id="delete-dialog" class="app-dialog" aria-labelledby="delete-dialog-title">
+    <h1 id="delete-dialog-title">確定要刪除這條留言嗎？</h1>
+    <p>刪除後無法復原，大螢幕輪播也會移除這則留言。</p>
+    <div id="delete-dialog-quote" class="dialog-quote"></div>
+    <form method="dialog" class="dialog-actions">
+      <button class="btn btn-sm" value="cancel" autofocus>取消</button>
+      <button class="btn btn-danger btn-sm" value="confirm">確定刪除</button>
+    </form>
+  </dialog>
+
+  <!-- Reset All Dialog -->
+  <dialog id="reset-dialog" class="app-dialog" aria-labelledby="reset-dialog-title">
+    <h1 id="reset-dialog-title">確定要重置全部留言？</h1>
+    <p id="reset-dialog-desc">這將會永久清空資料庫中的所有留言與播放統計，且無法復原。</p>
+    <form method="dialog" class="dialog-actions">
+      <button class="btn btn-sm" value="cancel" autofocus>取消</button>
+      <button class="btn btn-danger btn-sm" value="confirm">全部清空</button>
+    </form>
+  </dialog>
+
+  <script src="/js/vendor/qrcode-generator.js"></script>
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

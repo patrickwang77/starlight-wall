@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>留下你的星語 · 星語留言牆</title>
+  <link rel="stylesheet" href="/css/common.css">
+  <link rel="stylesheet" href="/css/submit.css">
+</head>
+<body class="submit-body">
+  <div class="bg-stars" aria-hidden="true"></div>
+
+  <main class="submit-shell">
+    <header class="submit-header">
+      <a href="/" class="brand-link">
+        <span class="brand-spark" aria-hidden="true">✨</span>
+        <span>星語留言牆</span>
+      </a>
+      <a href="/" class="btn btn-sm">觀看舞台</a>
+    </header>
+
+    <section class="submit-hero">
+      <h1>把你的祝福送上夜空</h1>
+      <p>輸入一句話、挑選顏色與動畫造型，大螢幕將立即插播你的星語</p>
+    </section>
+
+    <section class="preview-card" id="preview-card" aria-label="留言即時預覽">
+      <span id="preview-badge" class="preview-badge">🎲 隨機造型</span>
+      <p id="preview-text" class="preview-text">願此刻光芒萬丈</p>
+      <p id="preview-author" class="preview-author"></p>
+    </section>
+
+    <section class="glass-panel submit-card" id="form-section">
+      <div id="submit-alert" class="submit-alert" role="alert" hidden></div>
+
+      <form id="message-form" novalidate>
+        <div class="form-group">
+          <div class="label-row">
+            <label for="msg-text" class="form-label">留言文字（必填）</label>
+            <span id="text-counter" class="char-counter">0 / 32</span>
+          </div>
+          <span id="msg-text-hint" class="field-hint">建議 1–20 字，在夜空動畫中最清晰（最多 32 字）</span>
+          <textarea
+            id="msg-text"
+            name="text"
+            class="text-area"
+            required
+            maxlength="32"
+            placeholder="例如：今天能與大家相遇真好 ✨"
+            aria-describedby="msg-text-hint"
+            data-error="msg-text-error"
+          ></textarea>
+          <div id="msg-text-error" class="error-msg">
+            <span role="img" aria-label="錯誤">⚠️</span> 請輸入 1 到 32 個字的留言內容。
+          </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label for="msg-author" class="form-label">署名 / 暱稱（選填）</label>
+            <span id="author-counter" class="char-counter">0 / 16</span>
+          </div>
+          <span id="msg-author-hint" class="field-hint">留空將不顯示署名，最多 16 個字</span>
+          <input
+            id="msg-author"
+            name="author"
+            type="text"
+            class="text-input"
+            maxlength="16"
+            autocomplete="nickname"
+            placeholder="例如：星旅者小王"
+            aria-describedby="msg-author-hint"
+          >
+        </div>
+
+        <fieldset class="form-group" style="border: 0; padding: 0; margin-inline: 0;">
+          <legend class="form-label" style="margin-bottom: 0.5rem;">選擇文字顏色</legend>
+          <div id="color-grid" class="color-grid" role="group" aria-label="預設文字顏色"></div>
+          <div class="custom-color-row">
+            <label for="custom-color">或自訂顏色：</label>
+            <input id="custom-color" type="color" class="custom-color-input" value="#ffd166">
+            <span id="custom-color-hex">#FFD166</span>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-group" style="border: 0; padding: 0; margin-inline: 0;">
+          <legend class="form-label" style="margin-bottom: 0.5rem;">選擇動畫造型</legend>
+          <div id="effect-grid" class="effect-grid"></div>
+        </fieldset>
+
+        <button id="submit-btn" type="submit" class="btn btn-primary submit-btn-full">
+          發射到夜空 ✨
+        </button>
+      </form>
+    </section>
+
+    <section id="success-section" class="glass-panel success-card" hidden aria-live="polite">
+      <div class="success-icon" aria-hidden="true">🌠</div>
+      <h2>你的星語已發射至夜空！</h2>
+      <p>大螢幕舞台將於幾秒內自動插播你的留言。</p>
+      <div class="success-actions">
+        <a href="/" class="btn btn-primary submit-btn-full">前往大螢幕觀看</a>
+        <button id="btn-send-another" type="button" class="btn submit-btn-full">再留一則星語</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/submit.js"></script>
+</body>
+</html>

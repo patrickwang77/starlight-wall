@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>星語留言牆 · Starlight Wall</title>
+  <link rel="stylesheet" href="/css/common.css">
+  <link rel="stylesheet" href="/css/stage.css">
+</head>
+<body class="stage-body">
+  <canvas id="stage-canvas" aria-label="星語文字動畫舞台"></canvas>
+
+  <header class="stage-top-bar">
+    <div class="stage-brand">
+      <span class="stage-brand-dot" aria-hidden="true"></span>
+      <span>星語留言牆 · Starlight Wall</span>
+    </div>
+    <div id="now-playing-pill" class="now-playing-pill" aria-live="polite">
+      準備星空中…
+    </div>
+  </header>
+
+  <div id="priority-banner" class="priority-banner" role="status" aria-live="polite"></div>
+
+  <button id="qr-widget" class="qr-widget" type="button" aria-label="放大掃碼留言 QR Code">
+    <div id="qr-mini-frame" class="qr-widget-frame"></div>
+    <span class="qr-widget-label">掃碼留言</span>
+  </button>
+
+  <nav class="stage-hud" aria-label="舞台控制列">
+    <button id="btn-pause" class="hud-btn" type="button" aria-pressed="false">⏸ 暫停</button>
+    <button id="btn-next" class="hud-btn" type="button">⏭ 下一則</button>
+    <button id="btn-mode" class="hud-btn is-active" type="button" title="切換造型播放模式">🎲 依留言造型</button>
+    <label for="effect-override" class="visually-hidden">指定預覽特效</label>
+    <select id="effect-override" class="hud-select" title="強制以指定造型播放下一則">
+      <option value="">自動 / 依模式</option>
+      <option value="firework">🎆 煙火綻放</option>
+      <option value="particle">✨ 星塵粒子</option>
+      <option value="lantern">🏮 祈福天燈</option>
+      <option value="drone">🛸 無人機編隊</option>
+      <option value="neon">⚡ 霓虹雷射</option>
+      <option value="meteor">🌠 流星許願</option>
+    </select>
+    <button id="btn-sound" class="hud-btn" type="button" aria-pressed="false">🔇 音效</button>
+    <button id="btn-qr-toggle" class="hud-btn is-active" type="button" aria-pressed="true">QR</button>
+    <button id="btn-fullscreen" class="hud-btn" type="button">⛶ 全螢幕</button>
+    <a class="hud-btn hud-link" href="/submit">✍️ 我要留言</a>
+    <a class="hud-btn" href="/admin">⚙️ 後台</a>
+  </nav>
+
+  <dialog id="qr-dialog" class="app-dialog" closedby="any" aria-labelledby="qr-dialog-title">
+    <div class="qr-dialog-body">
+      <h1 id="qr-dialog-title">掃描 QR Code 寫下你的星語</h1>
+      <div id="qr-large-frame" class="qr-dialog-frame"></div>
+      <div id="qr-dialog-url" class="qr-dialog-url"></div>
+      <div class="dialog-actions" style="justify-content: center;">
+        <button id="btn-copy-submit-url" class="btn btn-sm" type="button">複製連結</button>
+        <a class="btn btn-primary btn-sm" href="/submit">直接開啟留言頁</a>
+        <form method="dialog">
+          <button class="btn btn-sm" value="close" autofocus>關閉</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="/js/vendor/qrcode-generator.js"></script>
+  <script type="module" src="/js/stage.js"></script>
+</body>
+</html>
