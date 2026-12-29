@@ -1,5 +1,8 @@
 // Starlight Wall — 60fps HTML5 Canvas Text Animation Engine
 // Effects: firework, particle, lantern, drone, neon, meteor
+// Enhanced Traditional Chinese clarity: medium-weight spaced sampling,
+// offscreen crisp LED/spark sprites, source-over hold blending, subtle
+// pixel-aligned underlay, and 2-act mid-air drone morphing for long messages.
 
 const FONT_STACK =
   '"Noto Sans TC", "PingFang TC", "Hiragino Sans TC", "Microsoft JhengHei", system-ui, -apple-system, sans-serif';
@@ -78,14 +81,7 @@ function isWideText(text) {
   return units;
 }
 
-function wrapTextLines(text) {
-  const clean = String(text || "").trim();
-  if (!clean) return ["星光閃耀"];
-  const units = isWideText(clean);
-  if (units <= 10) return [clean];
-
-  // Prefer natural punctuation or space split near middle
-  const chars = Array.from(clean);
+function findBestSplitIndex(chars) {
   const mid = Math.floor(chars.length / 2);
   let splitIdx = mid;
   let bestScore = Infinity;
@@ -102,56 +98,223 @@ function wrapTextLines(text) {
       splitIdx = i;
     }
   }
+  return splitIdx;
+}
 
+function wrapTextLines(text, maxLineUnits = 10) {
+  const clean = String(text || "").trim();
+  if (!clean) return ["星光閃耀"];
+  const units = isWideText(clean);
+  if (units <= maxLineUnits) return [clean];
+
+  const chars = Array.from(clean);
+  const splitIdx = findBestSplitIndex(chars);
   const line1 = chars.slice(0, splitIdx).join("").trim().replace(/[，、,]$/, "");
   const line2 = chars.slice(splitIdx).join("").trim();
   if (!line1 || !line2) return [clean];
   return [line1, line2];
 }
 
-function sampleTextPoints(text, width, height, color, maxParticles = 1450, baseStep = 4) {
-  const lines = wrapTextLines(text);
-  const maxUnits = Math.max(...lines.map((l) => isWideText(l)), 4);
-  const targetMaxWidth = width * 0.78;
-  const targetMaxHeight = height * (lines.length === 1 ? 0.24 : 0.34);
+function splitDroneActs(text) {
+  const clean = String(text || "").trim();
+  if (!clean) return ["星光閃耀"];
+  if (isWideText(clean) <= 9.5) return [clean];
 
-  let fontSize = Math.floor(Math.min(targetMaxWidth / (maxUnits * 1.06), targetMaxHeight / (lines.length * 1.28)));
-  fontSize = clamp(fontSize, 32, Math.min(138, Math.floor(width * 0.14)));
+  const chars = Array.from(clean);
+  const splitIdx = findBestSplitIndex(chars);
+  const act1 = chars.slice(0, splitIdx).join("").trim().replace(/[，、,]$/, "");
+  const act2 = chars.slice(splitIdx).join("").trim().replace(/^[，、,]/, "");
+  if (!act1 || !act2) return [clean];
+  return [act1, act2];
+}
+
+// Consistent cross-browser letter spacing helper (used by both sampling and underlay)
+function measureTextWithTracking(ctx, text, trackingPx) {
+  const chars = Array.from(text);
+  if (chars.length === 0) return { chars, widths: [], totalWidth: 0 };
+  const widths = chars.map((ch) => ctx.measureText(ch).width);
+  const totalWidth =
+    widths.reduce((acc, w) => acc + w, 0) + trackingPx * Math.max(0, chars.length - 1);
+  return { chars, widths, totalWidth };
+}
+
+function drawTextWithTracking(ctx, text, cx, y, trackingPx, mode = "fill") {
+  const { chars, widths, totalWidth } = measureTextWithTracking(ctx, text, trackingPx);
+  if (chars.length === 0) return 0;
+  const prevAlign = ctx.textAlign;
+  ctx.textAlign = "left";
+  let x = cx - totalWidth / 2;
+  for (let i = 0; i < chars.length; i += 1) {
+    if (mode === "stroke") {
+      ctx.strokeText(chars[i], x, y);
+    } else {
+      ctx.fillText(chars[i], x, y);
+    }
+    x += widths[i] + trackingPx;
+  }
+  ctx.textAlign = prevAlign;
+  return totalWidth;
+}
+
+function perimeterPoint(bounds, fraction, padX = 44, padY = 34) {
+  const left = bounds.left - padX;
+  const right = bounds.right + padX;
+  const top = bounds.top - padY;
+  const bottom = bounds.bottom + padY;
+  const w = Math.max(10, right - left);
+  const h = Math.max(10, bottom - top);
+  const p = 2 * (w + h);
+  let d = (((fraction % 1) + 1) % 1) * p;
+  if (d <= w) return { x: left + d, y: top };
+  d -= w;
+  if (d <= h) return { x: right, y: top + d };
+  d -= h;
+  if (d <= w) return { x: right - d, y: bottom };
+  d -= w;
+  return { x: left, y: bottom - d };
+}
+
+function lerpBounds(b1, b2, t) {
+  return {
+    left: lerp(b1.left, b2.left, t),
+    right: lerp(b1.right, b2.right, t),
+    top: lerp(b1.top, b2.top, t),
+    bottom: lerp(b1.bottom, b2.bottom, t),
+    cx: lerp(b1.cx, b2.cx, t),
+    cy: lerp(b1.cy, b2.cy, t),
+    width: lerp(b1.width, b2.width, t),
+    height: lerp(b1.height, b2.height, t),
+  };
+}
+
+// Pre-rendered offscreen sprite cache for ultra-crisp, high-FPS LED & spark dots
+class DotSpriteCache {
+  constructor(maxEntries = 96) {
+    this.maxEntries = maxEntries;
+    this.cache = new Map();
+    this.size = 32;
+  }
+
+  get(rgb, style = "drone") {
+    const rq = Math.min(255, Math.round(rgb.r / 16) * 16);
+    const gq = Math.min(255, Math.round(rgb.g / 16) * 16);
+    const bq = Math.min(255, Math.round(rgb.b / 16) * 16);
+    const key = `${style}:${rq},${gq},${bq}`;
+    const existing = this.cache.get(key);
+    if (existing) {
+      // Refresh LRU position
+      this.cache.delete(key);
+      this.cache.set(key, existing);
+      return existing;
+    }
+
+    const canvas = document.createElement("canvas");
+    const s = this.size;
+    const half = s / 2;
+    canvas.width = s;
+    canvas.height = s;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      const grad = ctx.createRadialGradient(half, half, 0, half, half, half);
+      if (style === "drone") {
+        // Crisp bright white center, pure saturated LED ring, tight restrained halo
+        grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+        grad.addColorStop(0.28, "rgba(255, 255, 255, 0.96)");
+        grad.addColorStop(0.46, `rgba(${rq}, ${gq}, ${bq}, 0.96)`);
+        grad.addColorStop(0.68, `rgba(${rq}, ${gq}, ${bq}, 0.34)`);
+        grad.addColorStop(1, `rgba(${rq}, ${gq}, ${bq}, 0)`);
+      } else {
+        // Spark sprite for firework / particle: bright core with clean controlled bloom
+        grad.addColorStop(0, "rgba(255, 255, 255, 1)");
+        grad.addColorStop(0.24, "rgba(255, 255, 255, 0.9)");
+        grad.addColorStop(0.52, `rgba(${rq}, ${gq}, ${bq}, 0.88)`);
+        grad.addColorStop(0.76, `rgba(${rq}, ${gq}, ${bq}, 0.28)`);
+        grad.addColorStop(1, `rgba(${rq}, ${gq}, ${bq}, 0)`);
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, s, s);
+    }
+
+    if (this.cache.size >= this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey !== undefined) this.cache.delete(oldestKey);
+    }
+    this.cache.set(key, canvas);
+    return canvas;
+  }
+}
+
+function sampleTextPoints(text, width, height, color, options = {}) {
+  const {
+    maxParticles = 2400,
+    baseStep = 3,
+    fontWeight = 500,
+    alphaThreshold = 165,
+    maxLineUnits = 8,
+    trackingRatio = 0.07,
+    maxWidthRatio = 0.82,
+    maxHeightRatioSingle = 0.28,
+    maxHeightRatioMulti = 0.38,
+    stepDivisor = 210,
+  } = typeof options === "number" ? { maxParticles: options } : options;
+
+  const lines = wrapTextLines(text, maxLineUnits);
+  const maxUnits = Math.max(...lines.map((l) => isWideText(l)), 4);
+  const targetMaxWidth = width * maxWidthRatio;
+  const targetMaxHeight = height * (lines.length === 1 ? maxHeightRatioSingle : maxHeightRatioMulti);
+
+  let fontSize = Math.floor(
+    Math.min(
+      targetMaxWidth / (maxUnits * (1 + trackingRatio + 0.06)),
+      targetMaxHeight / (lines.length * 1.32),
+    ),
+  );
+  fontSize = clamp(fontSize, 36, Math.min(168, Math.floor(width * 0.16)));
 
   const off = document.createElement("canvas");
   const w = Math.max(320, Math.floor(width));
-  const h = Math.max(220, Math.floor(height * 0.62));
+  const h = Math.max(240, Math.floor(height * 0.68));
   off.width = w;
   off.height = h;
   const octx = off.getContext("2d", { willReadFrequently: true });
-  if (!octx) return { points: [], lines, fontSize, bounds: { left: 0, right: w, top: 0, bottom: h } };
-
-  octx.font = `800 ${fontSize}px ${FONT_STACK}`;
-  let widest = Math.max(...lines.map((l) => octx.measureText(l).width), 1);
-  if (widest > targetMaxWidth) {
-    fontSize = Math.max(26, Math.floor((fontSize * targetMaxWidth) / widest));
-    octx.font = `800 ${fontSize}px ${FONT_STACK}`;
-    widest = Math.max(...lines.map((l) => octx.measureText(l).width), 1);
+  if (!octx) {
+    return {
+      points: [],
+      lines,
+      fontSize,
+      step: baseStep,
+      bounds: { left: 0, right: w, top: 0, bottom: h, cx: w / 2, cy: h / 2, width: w, height: h },
+      layout: { lines, fontSize, fontWeight, lineHeight: fontSize * 1.36, startY: height * 0.44, trackingPx: 0, cx: w / 2 },
+    };
   }
 
-  octx.textAlign = "center";
+  let trackingPx = Math.round(fontSize * trackingRatio);
+  octx.font = `${fontWeight} ${fontSize}px ${FONT_STACK}`;
+  let widest = Math.max(...lines.map((l) => measureTextWithTracking(octx, l, trackingPx).totalWidth), 1);
+  if (widest > targetMaxWidth) {
+    fontSize = Math.max(28, Math.floor((fontSize * targetMaxWidth) / widest));
+    trackingPx = Math.round(fontSize * trackingRatio);
+    octx.font = `${fontWeight} ${fontSize}px ${FONT_STACK}`;
+    widest = Math.max(...lines.map((l) => measureTextWithTracking(octx, l, trackingPx).totalWidth), 1);
+  }
+
   octx.textBaseline = "middle";
   octx.fillStyle = "#ffffff";
 
-  const lineHeight = fontSize * 1.3;
-  const startY = h / 2 - ((lines.length - 1) * lineHeight) / 2;
+  const lineHeight = fontSize * 1.36;
+  const offStartY = h / 2 - ((lines.length - 1) * lineHeight) / 2;
   lines.forEach((line, idx) => {
-    octx.fillText(line, w / 2, startY + idx * lineHeight);
+    drawTextWithTracking(octx, line, w / 2, offStartY + idx * lineHeight, trackingPx, "fill");
   });
 
   const data = octx.getImageData(0, 0, w, h).data;
-  let step = Math.max(baseStep, Math.round(Math.min(w, h) / 145));
+  let step = Math.max(baseStep, Math.round(Math.min(w, h) / stepDivisor));
   const collect = (st) => {
     const pts = [];
     for (let y = 0; y < h; y += st) {
       for (let x = 0; x < w; x += st) {
         const a = data[(y * w + x) * 4 + 3];
-        if (a > 125) {
+        if (a > alphaThreshold) {
           pts.push({ x, y });
         }
       }
@@ -160,12 +323,16 @@ function sampleTextPoints(text, width, height, color, maxParticles = 1450, baseS
   };
 
   let raw = collect(step);
-  while (raw.length > maxParticles && step < 12) {
+  while (raw.length > maxParticles && step < 10) {
     step += 1;
     raw = collect(step);
   }
-  if (raw.length < 180 && step > 2) {
-    raw = collect(Math.max(2, step - 1));
+  if (raw.length < 260 && step > 2) {
+    const denser = collect(step - 1);
+    if (denser.length <= maxParticles * 1.15) {
+      step -= 1;
+      raw = denser;
+    }
   }
 
   // Shuffle so progressive reveals look organic
@@ -186,6 +353,13 @@ function sampleTextPoints(text, width, height, color, maxParticles = 1450, baseS
     if (p.y < top) top = p.y;
     if (p.y > bottom) bottom = p.y;
   }
+  if (raw.length === 0) {
+    left = w * 0.25;
+    right = w * 0.75;
+    top = h * 0.35;
+    bottom = h * 0.65;
+  }
+
   const spanX = Math.max(1, right - left);
   const centerYOffset = height * 0.44 - h / 2;
 
@@ -216,6 +390,15 @@ function sampleTextPoints(text, width, height, color, maxParticles = 1450, baseS
       cy: (top + bottom) / 2 + centerYOffset,
       width: spanX,
       height: Math.max(1, bottom - top),
+    },
+    layout: {
+      lines,
+      fontSize,
+      fontWeight,
+      lineHeight,
+      startY: offStartY + centerYOffset,
+      trackingPx,
+      cx: w / 2,
     },
   };
 }
@@ -253,6 +436,7 @@ export class StageEngine {
     this.stars = [];
     this.ambientMeteors = [];
     this.current = null;
+    this.spriteCache = new DotSpriteCache(96);
     this.reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ?? false;
 
     this.resize();
@@ -292,7 +476,12 @@ export class StageEngine {
       this.stars.push({
         x: Math.random() * this.width,
         y: Math.random() * this.height * 0.9,
-        r: tier > 0.92 ? 1.8 + Math.random() * 1.1 : tier > 0.55 ? 1.1 + Math.random() * 0.6 : 0.6 + Math.random() * 0.5,
+        r:
+          tier > 0.92
+            ? 1.8 + Math.random() * 1.1
+            : tier > 0.55
+              ? 1.1 + Math.random() * 0.6
+              : 0.6 + Math.random() * 0.5,
         baseAlpha: 0.25 + Math.random() * 0.62,
         speed: 0.6 + Math.random() * 2.2,
         phase: Math.random() * Math.PI * 2,
@@ -340,7 +529,17 @@ export class StageEngine {
     };
 
     if (resolvedEffect === "firework") {
-      const sampled = sampleTextPoints(text, this.width, this.height, color, 1450, 4);
+      const sampled = sampleTextPoints(text, this.width, this.height, color, {
+        maxParticles: 2400,
+        baseStep: 3,
+        fontWeight: 500,
+        alphaThreshold: 165,
+        maxLineUnits: 8,
+        trackingRatio: 0.07,
+        maxWidthRatio: 0.82,
+        maxHeightRatioSingle: 0.28,
+        maxHeightRatioMulti: 0.38,
+      });
       const rockets = [0, 1, 2].map((i) => ({
         sx: this.width * (0.28 + i * 0.22 + (Math.random() - 0.5) * 0.06),
         tx: this.width * (0.25 + i * 0.25 + (Math.random() - 0.5) * 0.06),
@@ -378,7 +577,17 @@ export class StageEngine {
     }
 
     if (resolvedEffect === "particle") {
-      const sampled = sampleTextPoints(text, this.width, this.height, color, 1550, 4);
+      const sampled = sampleTextPoints(text, this.width, this.height, color, {
+        maxParticles: 2400,
+        baseStep: 3,
+        fontWeight: 500,
+        alphaThreshold: 165,
+        maxLineUnits: 8,
+        trackingRatio: 0.07,
+        maxWidthRatio: 0.82,
+        maxHeightRatioSingle: 0.28,
+        maxHeightRatioMulti: 0.38,
+      });
       const particles = sampled.points.map((p, i) => {
         const arm = i % 2 === 0 ? 1 : -1;
         const angle = Math.random() * Math.PI * 2;
@@ -415,37 +624,161 @@ export class StageEngine {
         size: 1.2 + Math.random() * 2.2,
         phase: Math.random() * Math.PI * 2,
       }));
-      const lines = wrapTextLines(text);
+      const lines = wrapTextLines(text, 10);
       return { ...base, duration: 9.6, bgLanterns, sparks, lines };
     }
 
     if (resolvedEffect === "drone") {
-      const sampled = sampleTextPoints(text, this.width, this.height, color, 1400, 5);
-      const total = sampled.points.length;
-      const cols = Math.ceil(Math.sqrt(total * 2.2));
-      const spacingX = Math.min(24, (this.width * 0.78) / Math.max(1, cols));
-      const rows = Math.ceil(total / Math.max(1, cols));
+      const acts = splitDroneActs(text);
+      const droneSampleOpts = {
+        maxParticles: 2550,
+        baseStep: 3,
+        fontWeight: 500,
+        alphaThreshold: 165,
+        maxLineUnits: 8,
+        trackingRatio: 0.08,
+        maxWidthRatio: 0.84,
+        maxHeightRatioSingle: 0.3,
+        maxHeightRatioMulti: 0.42,
+      };
 
-      const drones = sampled.points.map((p, idx) => {
+      const act1 = sampleTextPoints(acts[0], this.width, this.height, color, droneSampleOpts);
+
+      if (acts.length === 1) {
+        const total = act1.points.length;
+        const cols = Math.ceil(Math.sqrt(total * 2.4));
+        const spacingX = Math.min(22, (this.width * 0.8) / Math.max(1, cols));
+
+        const drones = act1.points.map((p, idx) => {
+          const col = idx % cols;
+          const row = Math.floor(idx / cols);
+          const startX = this.width / 2 + (col - cols / 2) * spacingX + (Math.random() - 0.5) * 5;
+          const startY = this.height - 26 - row * 6;
+          return {
+            ...p,
+            tx1: p.tx,
+            ty1: p.ty,
+            tx2: p.tx,
+            ty2: p.ty,
+            u1: p.u,
+            u2: p.u,
+            sx: startX,
+            sy: startY,
+            delay: (idx / Math.max(1, total)) * 0.58,
+            exitAngle: Math.atan2(p.ty - this.height * 0.44, p.tx - this.width / 2),
+            exitDist: 160 + Math.random() * 320,
+            isBorder1: false,
+            isBorder2: false,
+          };
+        });
+
+        return {
+          ...base,
+          duration: 9.5,
+          sampled: act1,
+          acts: [act1],
+          isTwoAct: false,
+          drones,
+        };
+      }
+
+      // Two-act mid-air morph formation for long Traditional Chinese messages
+      const act2 = sampleTextPoints(acts[1], this.width, this.height, color, droneSampleOpts);
+      const sortSpatial = (arr) =>
+        [...arr].sort((a, b) => a.tx + a.ty * 0.35 - (b.tx + b.ty * 0.35));
+      const p1Sorted = sortSpatial(act1.points);
+      const p2Sorted = sortSpatial(act2.points);
+
+      const total = Math.max(p1Sorted.length, p2Sorted.length);
+      const extra1 = Math.max(0, total - p1Sorted.length);
+      const extra2 = Math.max(0, total - p2Sorted.length);
+      const cols = Math.ceil(Math.sqrt(total * 2.4));
+      const spacingX = Math.min(22, (this.width * 0.8) / Math.max(1, cols));
+
+      // Pair points cleanly along left-to-right sweep; surplus drones form illuminated border
+      const drones = Array.from({ length: total }, (_, idx) => {
+        const isBorder1 = idx >= p1Sorted.length;
+        const isBorder2 = idx >= p2Sorted.length;
+
+        let tx1;
+        let ty1;
+        let u1;
+        let c1;
+        if (!isBorder1) {
+          const pt = p1Sorted[idx];
+          tx1 = pt.tx;
+          ty1 = pt.ty;
+          u1 = pt.u;
+          c1 = pt.color;
+        } else {
+          const bIdx = idx - p1Sorted.length;
+          const frac = (bIdx + 0.5) / Math.max(1, extra1);
+          const bp = perimeterPoint(act1.bounds, frac, 44, 34);
+          tx1 = bp.x;
+          ty1 = bp.y;
+          u1 = clamp((bp.x - act1.bounds.left) / Math.max(1, act1.bounds.width), 0, 1);
+          c1 = getColorAt(color, u1);
+        }
+
+        let tx2;
+        let ty2;
+        let u2;
+        let c2;
+        if (!isBorder2) {
+          const pt = p2Sorted[idx];
+          tx2 = pt.tx;
+          ty2 = pt.ty;
+          u2 = pt.u;
+          c2 = pt.color;
+        } else {
+          const bIdx = idx - p2Sorted.length;
+          const frac = (bIdx + 0.5) / Math.max(1, extra2);
+          const bp = perimeterPoint(act2.bounds, frac, 44, 34);
+          tx2 = bp.x;
+          ty2 = bp.y;
+          u2 = clamp((bp.x - act2.bounds.left) / Math.max(1, act2.bounds.width), 0, 1);
+          c2 = getColorAt(color, u2);
+        }
+
         const col = idx % cols;
         const row = Math.floor(idx / cols);
-        const startX = this.width / 2 + (col - cols / 2) * spacingX + (Math.random() - 0.5) * 6;
-        const startY = this.height - 28 - row * 7;
+        const startX = this.width / 2 + (col - cols / 2) * spacingX + (Math.random() - 0.5) * 5;
+        const startY = this.height - 26 - row * 6;
+
         return {
-          ...p,
+          tx1,
+          ty1,
+          tx2,
+          ty2,
+          u1,
+          u2,
+          c1,
+          c2,
+          color: c1,
           sx: startX,
           sy: startY,
-          delay: (idx / Math.max(1, total)) * 0.65,
-          exitAngle: Math.atan2(p.ty - this.height * 0.44, p.tx - this.width / 2),
+          phase: Math.random() * Math.PI * 2,
+          delay: (idx / Math.max(1, total)) * 0.45,
+          morphDelay: ((idx % 200) / 200) * 0.22,
+          exitAngle: Math.atan2(ty2 - this.height * 0.44, tx2 - this.width / 2),
           exitDist: 160 + Math.random() * 320,
+          isBorder1,
+          isBorder2,
         };
       });
 
-      return { ...base, duration: 9.5, sampled, drones };
+      return {
+        ...base,
+        duration: 12.6,
+        sampled: act1,
+        acts: [act1, act2],
+        isTwoAct: true,
+        drones,
+      };
     }
 
     if (resolvedEffect === "neon") {
-      const lines = wrapTextLines(text);
+      const lines = wrapTextLines(text, 10);
       const maxUnits = Math.max(...lines.map((l) => isWideText(l)), 4);
       const fontSize = clamp(
         Math.floor(Math.min((this.width * 0.76) / (maxUnits * 1.08), (this.height * 0.28) / lines.length)),
@@ -462,7 +795,14 @@ export class StageEngine {
     }
 
     // meteor
-    const sampled = sampleTextPoints(text, this.width, this.height, color, 1300, 4);
+    const sampled = sampleTextPoints(text, this.width, this.height, color, {
+      maxParticles: 1600,
+      baseStep: 4,
+      fontWeight: 600,
+      alphaThreshold: 145,
+      maxLineUnits: 10,
+      trackingRatio: 0.05,
+    });
     const particles = sampled.points.map((p) => ({
       ...p,
       revealAt: 0.45 + p.u * 1.85 + Math.random() * 0.18,
@@ -525,6 +865,39 @@ export class StageEngine {
         this.onComplete(s.message);
       }
     }
+  }
+
+  drawTextUnderlay(layout, color, alpha, t = 0) {
+    if (!layout || alpha <= 0.005) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = clamp(alpha, 0, 1);
+    ctx.textBaseline = "middle";
+    ctx.font = `${layout.fontWeight} ${layout.fontSize}px ${FONT_STACK}`;
+
+    let fillStyle;
+    let glowColor;
+    if (color === "rainbow") {
+      const grad = ctx.createLinearGradient(this.width * 0.16, 0, this.width * 0.84, 0);
+      const shift = (t * 24) % 360;
+      grad.addColorStop(0, rgbStr(hslToRgb(shift + 330, 0.9, 0.68), 1));
+      grad.addColorStop(0.5, rgbStr(hslToRgb(shift + 140, 0.9, 0.68), 1));
+      grad.addColorStop(1, rgbStr(hslToRgb(shift + 240, 0.9, 0.68), 1));
+      fillStyle = grad;
+      glowColor = "#4cc9f0";
+    } else {
+      fillStyle = color;
+      glowColor = color;
+    }
+
+    ctx.fillStyle = fillStyle;
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 10;
+    layout.lines.forEach((line, idx) => {
+      drawTextWithTracking(ctx, line, layout.cx, layout.startY + idx * layout.lineHeight, layout.trackingPx, "fill");
+    });
+    ctx.restore();
   }
 
   drawBackground(dt) {
@@ -614,22 +987,34 @@ export class StageEngine {
     ctx.fill();
   }
 
+  getActiveBounds(scene) {
+    if (scene.resolvedEffect === "drone" && scene.isTwoAct) {
+      const b1 = scene.acts[0].bounds;
+      const b2 = scene.acts[1].bounds;
+      const t = scene.elapsed;
+      if (t < 5.3) return b1;
+      if (t < 7.2) return lerpBounds(b1, b2, easeInOutCubic((t - 5.3) / 1.9));
+      return b2;
+    }
+    return scene.sampled?.bounds || null;
+  }
+
   drawAuthorCaption(scene) {
     if (!scene.author) return;
     const t = scene.elapsed;
     const dur = scene.duration;
+    const startShow = scene.resolvedEffect === "drone" && scene.isTwoAct ? 2.0 : 1.7;
     let alpha = 0;
-    if (t > 1.7 && t < dur - 1.2) {
-      alpha = Math.min(1, (t - 1.7) / 0.85);
-    } else if (t >= dur - 1.2) {
-      alpha = Math.max(0, 1 - (t - (dur - 1.2)) / 0.9);
+    if (t > startShow && t < dur - 1.3) {
+      alpha = Math.min(1, (t - startShow) / 0.85);
+    } else if (t >= dur - 1.3) {
+      alpha = Math.max(0, 1 - (t - (dur - 1.3)) / 0.9);
     }
     if (alpha <= 0.01) return;
 
     const ctx = this.ctx;
-    const y = scene.sampled?.bounds
-      ? Math.min(this.height * 0.79, scene.sampled.bounds.bottom + 48)
-      : this.height * 0.66;
+    const bounds = this.getActiveBounds(scene);
+    const y = bounds ? Math.min(this.height * 0.82, bounds.bottom + 54) : this.height * 0.66;
 
     ctx.save();
     ctx.globalAlpha = alpha * 0.92;
@@ -643,16 +1028,15 @@ export class StageEngine {
     ctx.restore();
   }
 
-  // 1. FIREWORK (煙火綻放)
+  // 1. FIREWORK (煙火綻放) — rockets use lighter; formed text uses crisp source-over sprites + subtle underlay
   drawFireworkScene(s) {
     const ctx = this.ctx;
     const t = s.elapsed;
     const dur = s.duration;
 
+    // Rockets & chrysanthemum bursts (additive glow)
     ctx.save();
     ctx.globalCompositeOperation = "lighter";
-
-    // Rockets & chrysanthemum bursts
     for (const r of s.rockets) {
       if (t >= r.launchAt && t < r.explodeAt) {
         const lt = (t - r.launchAt) / (r.explodeAt - r.launchAt);
@@ -679,7 +1063,6 @@ export class StageEngine {
       } else if (t >= r.explodeAt && t < r.explodeAt + 1.9) {
         const bt = t - r.explodeAt;
         const p = bt / 1.9;
-        // Shockwave ring
         if (p < 0.42) {
           ctx.strokeStyle = rgbStr(r.burstColor, (1 - p / 0.42) * 0.42);
           ctx.lineWidth = 2;
@@ -687,7 +1070,6 @@ export class StageEngine {
           ctx.arc(r.tx, r.ty, 12 + p * 260, 0, Math.PI * 2);
           ctx.stroke();
         }
-        // Sparks
         for (const sp of r.burstSparks) {
           const drag = 1 - Math.exp(-bt * 2.1);
           const x = r.tx + sp.vx * drag * 0.72;
@@ -700,57 +1082,60 @@ export class StageEngine {
         }
       }
     }
+    ctx.restore();
 
-    // Converging text firework particles
     const formStart = 1.05;
     const formEnd = 2.65;
     const exitStart = dur - 1.75;
 
+    // Subtle pixel-aligned core underlay during hold for razor-sharp Traditional Chinese strokes
+    if (t > formEnd - 0.35 && t < exitStart + 0.35) {
+      let ua = 0.16;
+      if (t < formEnd + 0.35) ua *= clamp((t - (formEnd - 0.35)) / 0.7, 0, 1);
+      else if (t > exitStart - 0.2) ua *= clamp((exitStart + 0.35 - t) / 0.55, 0, 1);
+      this.drawTextUnderlay(s.sampled.layout, s.color, ua, t);
+    }
+
+    // Crisp firework text sparks (source-over prevents over-exposure blur)
+    const baseDrawSize = clamp(s.sampled.step * 1.38, 3.6, 6.2);
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
     for (const pt of s.particles) {
       if (t < formStart + pt.delay) continue;
       let x = pt.tx;
       let y = pt.ty;
       let alpha = 1;
-      let radius = pt.size;
+      let drawSize = baseDrawSize;
 
       if (t < formEnd + pt.delay) {
         const k = clamp((t - formStart - pt.delay) / (formEnd - formStart), 0, 1);
         const e = easeOutQuint(k);
         x = lerp(pt.ox, pt.tx, e);
         y = lerp(pt.oy, pt.ty, e);
-        alpha = lerp(0.4, 1, k);
-        radius = pt.size * lerp(1.5, 1, e);
+        alpha = lerp(0.45, 1, k);
+        drawSize = baseDrawSize * lerp(1.65, 1, e);
       } else if (t > exitStart) {
         const ek = clamp((t - exitStart) / 1.7, 0, 1);
         x = pt.tx + pt.evx * ek * 0.65;
         y = pt.ty + pt.evy * ek * 0.3 + ek * ek * 190;
         alpha = Math.pow(1 - ek, 1.35);
       } else {
-        const twinkle = 0.72 + 0.28 * Math.sin(t * 7.5 + pt.phase);
+        const twinkle = 0.78 + 0.22 * Math.sin(t * 7.2 + pt.phase);
         alpha = twinkle;
-        radius = pt.size * (0.9 + 0.22 * twinkle);
+        drawSize = baseDrawSize * (0.94 + 0.14 * twinkle);
       }
 
       if (alpha <= 0.02) continue;
       const c = s.color === "rainbow" ? getColorAt("rainbow", pt.u, t * 28) : pt.color;
-      ctx.fillStyle = rgbStr(c, alpha);
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Subtle hot core
-      if (radius > 1.7 && alpha > 0.55) {
-        ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.65).toFixed(3)})`;
-        ctx.beginPath();
-        ctx.arc(x, y, radius * 0.45, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const sprite = this.spriteCache.get(c, "spark");
+      const half = drawSize / 2;
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.drawImage(sprite, x - half, y - half, drawSize, drawSize);
     }
-
     ctx.restore();
   }
 
-  // 2. PARTICLE (星塵粒子)
+  // 2. PARTICLE (星塵粒子) — crisp source-over stardust sprites + subtle underlay + gentle wave
   drawParticleScene(s) {
     const ctx = this.ctx;
     const t = s.elapsed;
@@ -758,14 +1143,23 @@ export class StageEngine {
     const formDur = 2.4;
     const exitStart = dur - 1.9;
 
+    // Subtle aligned underlay during hold
+    if (t > formDur - 0.15 && t < exitStart + 0.3) {
+      let ua = 0.15;
+      if (t < formDur + 0.55) ua *= clamp((t - (formDur - 0.15)) / 0.7, 0, 1);
+      else if (t > exitStart - 0.2) ua *= clamp((exitStart + 0.3 - t) / 0.5, 0, 1);
+      this.drawTextUnderlay(s.sampled.layout, s.color, ua, t);
+    }
+
+    const baseDrawSize = clamp(s.sampled.step * 1.32, 3.4, 5.8);
     ctx.save();
-    ctx.globalCompositeOperation = "lighter";
+    ctx.globalCompositeOperation = "source-over";
 
     for (const pt of s.particles) {
       let x = pt.tx;
       let y = pt.ty;
       let alpha = 1;
-      let size = pt.size;
+      let drawSize = baseDrawSize;
 
       if (t < formDur + pt.delay) {
         const raw = clamp((t - pt.delay * 0.7) / (formDur - 0.15), 0, 1);
@@ -778,7 +1172,7 @@ export class StageEngine {
         x = pt.tx + (dx * cos - dy * sin) * (1 - e);
         y = pt.ty + (dx * sin + dy * cos) * (1 - e);
         alpha = clamp(raw * 1.4, 0, 1);
-        size = pt.size * lerp(2.1, 1.05, e);
+        drawSize = baseDrawSize * lerp(2.0, 1.0, e);
       } else if (t > exitStart) {
         const ek = clamp((t - exitStart) / 1.85, 0, 1);
         const e = easeInOutCubic(ek);
@@ -786,23 +1180,18 @@ export class StageEngine {
         y = pt.ty + pt.driftY * e + Math.sin(ek * Math.PI * 2 + pt.phase) * 14;
         alpha = 1 - ek;
       } else {
-        const wave = Math.sin(t * 2.8 - pt.u * 5.2 + pt.phase * 0.2);
-        y = pt.ty + wave * 3.5;
-        alpha = 0.78 + 0.22 * wave;
-        size = pt.size * (1 + 0.2 * Math.max(0, wave));
+        const wave = Math.sin(t * 2.6 - pt.u * 5.0 + pt.phase * 0.16);
+        y = pt.ty + wave * 1.6;
+        alpha = 0.84 + 0.16 * wave;
+        drawSize = baseDrawSize * (0.95 + 0.12 * Math.max(0, wave));
       }
 
       if (alpha <= 0.02) continue;
       const c = s.color === "rainbow" ? getColorAt("rainbow", pt.u, t * 42) : pt.color;
-      ctx.fillStyle = rgbStr(c, alpha * 0.85);
-      ctx.beginPath();
-      ctx.arc(x, y, size, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = `rgba(255, 255, 255, ${(alpha * 0.5).toFixed(3)})`;
-      ctx.beginPath();
-      ctx.arc(x, y, size * 0.42, 0, Math.PI * 2);
-      ctx.fill();
+      const sprite = this.spriteCache.get(c, "spark");
+      const half = drawSize / 2;
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.drawImage(sprite, x - half, y - half, drawSize, drawSize);
     }
 
     ctx.restore();
@@ -913,7 +1302,6 @@ export class StageEngine {
     const fontSize = clamp(Math.floor((lw * 0.74) / Math.max(4, maxUnits)), 20, lines.length === 1 ? 36 : 30);
     ctx.font = `800 ${fontSize}px ${FONT_STACK}`;
 
-    // Rich dark-brown ink on bright paper for crisp readability, tinted lightly by user choice
     const inkColor =
       s.color === "#f8fafc" || s.color === "#ffd166" || s.color === "rainbow"
         ? "#4a1b0b"
@@ -969,108 +1357,225 @@ export class StageEngine {
     ctx.restore();
   }
 
-  // 4. DRONE (無人機編隊)
+  drawDroneFrame(ctx, bounds, alpha, color, t) {
+    if (!bounds || alpha <= 0.01) return;
+    const padX = 44;
+    const padY = 34;
+    const x1 = bounds.left - padX;
+    const x2 = bounds.right + padX;
+    const y1 = bounds.top - padY;
+    const y2 = bounds.bottom + padY;
+    const accent = getColorAt(color, 0.3, t * 48);
+
+    ctx.save();
+    ctx.globalAlpha = alpha * 0.5;
+    ctx.strokeStyle = rgbStr(accent, 0.72);
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([8, 8]);
+    ctx.lineDashOffset = -t * 28;
+    ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+    ctx.setLineDash([]);
+
+    const corners = [
+      [x1, y1],
+      [x2, y1],
+      [x2, y2],
+      [x1, y2],
+    ];
+    for (const [cx, cy] of corners) {
+      drawFourPointStar(ctx, cx, cy, 8 + Math.sin(t * 5) * 1.8, alpha * 0.9, { r: 224, g: 247, b: 255 });
+    }
+    ctx.restore();
+  }
+
+  // 4. DRONE (無人機編隊) — crisp source-over LED sprites, tight jitter, subtle underlay,
+  // and 2-act mid-air formation morphing for long Traditional Chinese messages.
   drawDroneScene(s) {
     const ctx = this.ctx;
     const t = s.elapsed;
     const dur = s.duration;
-    const formDur = 2.3;
-    const exitStart = dur - 1.8;
-    const bounds = s.sampled.bounds;
+    const whiteFlash = { r: 230, g: 250, b: 255 };
 
-    // Animated diamond frame behind the drone text during hold
-    if (t > 1.7 && t < exitStart + 0.9) {
-      const fa =
-        t < 2.6
-          ? (t - 1.7) / 0.9
-          : t > exitStart
-            ? Math.max(0, 1 - (t - exitStart) / 0.9)
-            : 1;
-      const padX = 48;
-      const padY = 38;
-      const x1 = bounds.left - padX;
-      const x2 = bounds.right + padX;
-      const y1 = bounds.top - padY;
-      const y2 = bounds.bottom + padY;
-      const accent = getColorAt(s.color, 0.3, t * 48);
+    if (!s.isTwoAct) {
+      const formDur = 2.2;
+      const exitStart = dur - 1.8;
+      const bounds = s.acts[0].bounds;
+
+      // Subtle dashed perimeter frame
+      if (t > 1.7 && t < exitStart + 0.9) {
+        const fa =
+          t < 2.5
+            ? (t - 1.7) / 0.8
+            : t > exitStart
+              ? Math.max(0, 1 - (t - exitStart) / 0.9)
+              : 1;
+        this.drawDroneFrame(ctx, bounds, fa, s.color, t);
+      }
+
+      // Subtle aligned underlay once formed
+      if (t > formDur - 0.1 && t < exitStart + 0.25) {
+        let ua = 0.18;
+        if (t < formDur + 0.45) ua *= clamp((t - (formDur - 0.1)) / 0.55, 0, 1);
+        else if (t > exitStart - 0.2) ua *= clamp((exitStart + 0.25 - t) / 0.45, 0, 1);
+        this.drawTextUnderlay(s.acts[0].layout, s.color, ua, t);
+      }
+
+      const drawSize = clamp(s.acts[0].step * 1.48, 4.2, 6.6);
+      const half = drawSize / 2;
 
       ctx.save();
-      ctx.globalAlpha = fa * 0.55;
-      ctx.strokeStyle = rgbStr(accent, 0.7);
-      ctx.lineWidth = 1.5;
-      ctx.setLineDash([8, 8]);
-      ctx.lineDashOffset = -t * 28;
-      ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
-      ctx.setLineDash([]);
+      ctx.globalCompositeOperation = "source-over";
+      for (const d of s.drones) {
+        let x = d.tx1;
+        let y = d.ty1;
+        let alpha = 1;
 
-      // Corner drone markers
-      const corners = [
-        [x1, y1],
-        [x2, y1],
-        [x2, y2],
-        [x1, y2],
-      ];
-      for (const [cx, cy] of corners) {
-        drawFourPointStar(ctx, cx, cy, 8 + Math.sin(t * 5) * 2, fa * 0.9, { r: 224, g: 247, b: 255 });
+        if (t < formDur + d.delay) {
+          const k = clamp((t - d.delay) / formDur, 0, 1);
+          const e = easeInOutCubic(k);
+          x = lerp(d.sx, d.tx1, e);
+          y = lerp(d.sy, d.ty1, e) - Math.sin(e * Math.PI) * 28;
+          alpha = lerp(0.45, 1, e);
+        } else if (t > exitStart) {
+          const ek = clamp((t - exitStart) / 1.75, 0, 1);
+          const e = easeInOutCubic(ek);
+          x = d.tx1 + Math.cos(d.exitAngle) * d.exitDist * e;
+          y = d.ty1 + Math.sin(d.exitAngle) * d.exitDist * e - ek * 110;
+          alpha = 1 - ek;
+        } else {
+          // Disciplined aerial hover precision
+          x = d.tx1 + Math.sin(t * 2.1 + d.phase) * 0.32;
+          y = d.ty1 + Math.cos(t * 1.8 + d.phase) * 0.32;
+        }
+
+        if (alpha <= 0.02) continue;
+        const sweep = Math.sin(t * 3.1 - d.u1 * 6.4);
+        const rgb =
+          s.color === "rainbow"
+            ? getColorAt("rainbow", d.u1, t * 55)
+            : sweep > 0.78
+              ? whiteFlash
+              : d.color;
+
+        const sprite = this.spriteCache.get(rgb, "drone");
+        ctx.globalAlpha = clamp(alpha, 0, 1);
+        ctx.drawImage(sprite, x - half, y - half, drawSize, drawSize);
       }
       ctx.restore();
+      return;
     }
 
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
+    // Two-act choreographed morph timeline (12.6s)
+    const formEnd = 2.2;
+    const hold1End = 5.3;
+    const morphEnd = 7.2;
+    const exitStart = 10.7;
 
-    for (const d of s.drones) {
-      let x = d.tx;
-      let y = d.ty;
-      let alpha = 1;
-
-      if (t < formDur + d.delay) {
-        const k = clamp((t - d.delay) / formDur, 0, 1);
-        const e = easeInOutCubic(k);
-        x = lerp(d.sx, d.tx, e);
-        y = lerp(d.sy, d.ty, e) - Math.sin(e * Math.PI) * 28;
-        alpha = lerp(0.4, 1, e);
+    const bounds1 = s.acts[0].bounds;
+    const bounds2 = s.acts[1].bounds;
+    let activeBounds = bounds1;
+    let frameAlpha = 0;
+    if (t > 1.7 && t < exitStart + 0.9) {
+      if (t < 2.4) {
+        frameAlpha = (t - 1.7) / 0.7;
       } else if (t > exitStart) {
-        const ek = clamp((t - exitStart) / 1.75, 0, 1);
-        const e = easeInOutCubic(ek);
-        x = d.tx + Math.cos(d.exitAngle) * d.exitDist * e;
-        y = d.ty + Math.sin(d.exitAngle) * d.exitDist * e - ek * 110;
-        alpha = 1 - ek;
+        frameAlpha = Math.max(0, 1 - (t - exitStart) / 0.9);
+        activeBounds = bounds2;
+      } else if (t >= hold1End && t <= morphEnd) {
+        frameAlpha = 0.85;
+        activeBounds = lerpBounds(bounds1, bounds2, easeInOutCubic((t - hold1End) / (morphEnd - hold1End)));
       } else {
-        // Precise hover jitter
-        x = d.tx + Math.sin(t * 2.2 + d.phase) * 0.9;
-        y = d.ty + Math.cos(t * 1.9 + d.phase) * 1.1;
+        frameAlpha = 1;
+        activeBounds = t < hold1End ? bounds1 : bounds2;
+      }
+      this.drawDroneFrame(ctx, activeBounds, frameAlpha, s.color, t);
+    }
+
+    // Subtle underlay for Act 1 during Hold 1
+    if (t > formEnd - 0.1 && t < hold1End + 0.25) {
+      let ua = 0.18;
+      if (t < formEnd + 0.4) ua *= clamp((t - (formEnd - 0.1)) / 0.5, 0, 1);
+      else if (t > hold1End - 0.35) ua *= clamp((hold1End + 0.25 - t) / 0.6, 0, 1);
+      this.drawTextUnderlay(s.acts[0].layout, s.color, ua, t);
+    }
+
+    // Subtle underlay for Act 2 during Hold 2
+    if (t > morphEnd - 0.1 && t < exitStart + 0.25) {
+      let ua = 0.18;
+      if (t < morphEnd + 0.45) ua *= clamp((t - (morphEnd - 0.1)) / 0.55, 0, 1);
+      else if (t > exitStart - 0.25) ua *= clamp((exitStart + 0.25 - t) / 0.5, 0, 1);
+      this.drawTextUnderlay(s.acts[1].layout, s.color, ua, t);
+    }
+
+    const drawSize1 = clamp(s.acts[0].step * 1.48, 4.2, 6.6);
+    const drawSize2 = clamp(s.acts[1].step * 1.48, 4.2, 6.6);
+
+    ctx.save();
+    ctx.globalCompositeOperation = "source-over";
+    for (const d of s.drones) {
+      let x = d.tx1;
+      let y = d.ty1;
+      let alpha = 1;
+      let u = d.u1;
+      let baseRgb = d.c1;
+      let drawSize = drawSize1;
+
+      if (t < formEnd + d.delay) {
+        const k = clamp((t - d.delay) / formEnd, 0, 1);
+        const e = easeInOutCubic(k);
+        x = lerp(d.sx, d.tx1, e);
+        y = lerp(d.sy, d.ty1, e) - Math.sin(e * Math.PI) * 28;
+        alpha = lerp(0.45, d.isBorder1 ? 0.62 : 1, e);
+      } else if (t < hold1End) {
+        x = d.tx1 + Math.sin(t * 2.1 + d.phase) * 0.32;
+        y = d.ty1 + Math.cos(t * 1.8 + d.phase) * 0.32;
+        alpha = d.isBorder1 ? 0.58 : 1;
+      } else if (t < morphEnd) {
+        const localSpan = Math.max(0.8, morphEnd - hold1End - 0.22);
+        const mk = clamp((t - hold1End - d.morphDelay) / localSpan, 0, 1);
+        const e = easeInOutCubic(mk);
+        x = lerp(d.tx1, d.tx2, e);
+        y = lerp(d.ty1, d.ty2, e) - Math.sin(e * Math.PI) * 24;
+        u = lerp(d.u1, d.u2, e);
+        baseRgb = {
+          r: Math.round(lerp(d.c1.r, d.c2.r, e)),
+          g: Math.round(lerp(d.c1.g, d.c2.g, e)),
+          b: Math.round(lerp(d.c1.b, d.c2.b, e)),
+        };
+        alpha = lerp(d.isBorder1 ? 0.58 : 1, d.isBorder2 ? 0.58 : 1, e);
+        drawSize = lerp(drawSize1, drawSize2, e);
+      } else if (t < exitStart) {
+        x = d.tx2 + Math.sin(t * 2.1 + d.phase) * 0.32;
+        y = d.ty2 + Math.cos(t * 1.8 + d.phase) * 0.32;
+        u = d.u2;
+        baseRgb = d.c2;
+        alpha = d.isBorder2 ? 0.58 : 1;
+        drawSize = drawSize2;
+      } else {
+        const ek = clamp((t - exitStart) / 1.85, 0, 1);
+        const e = easeInOutCubic(ek);
+        x = d.tx2 + Math.cos(d.exitAngle) * d.exitDist * e;
+        y = d.ty2 + Math.sin(d.exitAngle) * d.exitDist * e - ek * 110;
+        u = d.u2;
+        baseRgb = d.c2;
+        alpha = (d.isBorder2 ? 0.58 : 1) * (1 - ek);
+        drawSize = drawSize2;
       }
 
       if (alpha <= 0.02) continue;
-
-      // Synchronized sweeping color wave across drone array
-      const sweep = Math.sin(t * 3.1 - d.u * 6.4);
+      const sweep = Math.sin(t * 3.1 - u * 6.4);
       const rgb =
         s.color === "rainbow"
-          ? getColorAt("rainbow", d.u, t * 55)
-          : sweep > 0.72
-            ? { r: 224, g: 248, b: 255 }
-            : d.color;
+          ? getColorAt("rainbow", u, t * 55)
+          : sweep > 0.78
+            ? whiteFlash
+            : baseRgb;
 
-      // LED halo
-      ctx.fillStyle = rgbStr(rgb, alpha * 0.26);
-      ctx.beginPath();
-      ctx.arc(x, y, 3.8, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Sharp LED dot
-      ctx.fillStyle = rgbStr(rgb, alpha * 0.98);
-      ctx.beginPath();
-      ctx.arc(x, y, 1.85, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = `rgba(255,255,255,${(alpha * 0.82).toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(x, y, 0.85, 0, Math.PI * 2);
-      ctx.fill();
+      const sprite = this.spriteCache.get(rgb, "drone");
+      const half = drawSize / 2;
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.drawImage(sprite, x - half, y - half, drawSize, drawSize);
     }
-
     ctx.restore();
   }
 
@@ -1096,7 +1601,6 @@ export class StageEngine {
       ctx.strokeStyle = rgbStr(beamColor, la);
       ctx.shadowColor = rgbStr(beamColor, 1);
       ctx.shadowBlur = 18;
-      // Left-bottom & right-bottom emitters
       [
         [this.width * 0.06, this.height],
         [this.width * 0.94, this.height],
